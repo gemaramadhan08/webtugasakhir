@@ -24,12 +24,14 @@ jobs:
           extensions: mbstring, xml, ctype, iconv, intl, pdo_mysql, bcmath, curl, zip, fileinfo, openssl
           coverage: none
 
-      # 3. Menyiapkan Node.js
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
-          cache: npm
+          node-version: "22.13.1"
+          cache: "npm"
+
+      - name: Set npm Version
+        run: npm install -g npm@11.6.2
 
       - name: Check Node and NPM Versions
         run: |
