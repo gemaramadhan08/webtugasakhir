@@ -1,4 +1,4 @@
-name: Auto Deploy ke Domainesia
+name: Auto Deploy Laravel ke Domainesia
 
 on:
   push:
@@ -8,15 +8,15 @@ on:
 
 jobs:
   build-and-deploy:
-    name: Build & Deploy Laravel
+    name: Build dan Upload Laravel
     runs-on: ubuntu-latest
 
     steps:
-      # 1. Mengambil source code dari GitHub
+      # 1. Mengambil source code
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      # 2. Menyiapkan PHP
+      # 2. Setup PHP
       - name: Setup PHP 8.4
         uses: shivammathur/setup-php@v2
         with:
@@ -24,71 +24,98 @@ jobs:
           extensions: mbstring, xml, ctype, iconv, intl, pdo_mysql, bcmath, curl, zip, fileinfo, openssl
           coverage: none
 
-      - name: Setup Node.js 22
+      # 3. Setup Node.js dan npm
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22.13.1"
-          cache: "npm"
+          cache: npm
 
       - name: Set npm Version
         run: npm install -g npm@11.6.2
 
-      - name: Check Node and NPM Versions
+      - name: Check Environment
         run: |
+          php -v
           node -v
           npm -v
+          composer --version
 
-      # 4. Memastikan dependency tersedia
-      - name: Validate Project
-        run: |
-          test -f artisan
-          test -f composer.json
-          test -f composer.lock
-          test -f package-lock.json
-
-      # 5. Menginstal dependency Laravel
+      # 4. Install dependency Laravel
       - name: Install Composer Dependencies
-        run: composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction
+        run: |
+          composer install \
+            --no-dev \
+            --prefer-dist \
+            --optimize-autoloader \
+            --no-interaction
 
-      # 6. Build frontend
-      - name: Build Frontend Assets
+      # 5. Install dependency frontend dan build
+      - name: Build Frontend
         run: |
           npm ci
           npm run build
 
-      # 7. Menyiapkan direktori publik
-      - name: Prepare Public Directory
+      # 6. Membuat folder staging
+      - name: Prepare Deployment
         run: |
-          mkdir -p public-deploy
+          mkdir -p dist/app dist/public public-deploy
+
+          # Salin seluruh isi public ke folder staging
           cp -a public/. public-deploy/
 
+          # Sesuaikan path index.php untuk public_html
           python3 - <<'PY'
           from pathlib import Path
 
           index = Path("public-deploy/index.php")
           content = index.read_text()
 
-          content = content.replace(
-              "__DIR__.'/../vendor/autoload.php'",
-              "__DIR__.'/../laravel-absensi/vendor/autoload.php'"
-          )
+          old = "__DIR__.'/../"
+          new = "__DIR__.'/../laravel-absensi/"
 
-          content = content.replace(
-              "__DIR__.'/../bootstrap/app.php'",
-              "__DIR__.'/../laravel-absensi/bootstrap/app.php'"
-          )
+          if old not in content:
+              raise SystemExit("Path Laravel pada public/index.php tidak ditemukan.")
 
-          if "../laravel-absensi/vendor/autoload.php" not in content:
-              raise SystemExit("Gagal menyesuaikan path Composer pada index.php")
+          content = content.replace(old, new)
 
-          if "../laravel-absensi/bootstrap/app.php" not in content:
-              raise SystemExit("Gagal menyesuaikan path bootstrap pada index.php")
+          required = [
+              "laravel-absensi/vendor/autoload.php",
+              "laravel-absensi/bootstrap/app.php"
+          ]
+
+          for path in required:
+              if path not in content:
+                  raise SystemExit(f"Path deployment tidak valid: {path}")
 
           index.write_text(content)
           PY
 
-      # 8. Deploy seluruh project Laravel
-      - name: Deploy Laravel Application
+      # 7. Membuat ZIP aplikasi Laravel
+      - name: Create Laravel ZIP
+        run: |
+          zip -qr dist/app/laravel-app.zip . \
+            -x ".git/*" \
+               ".github/*" \
+               "node_modules/*" \
+               "dist/*" \
+               "public-deploy/*" \
+               ".env" \
+               ".env.*" \
+               "tests/*" \
+               "storage/logs/*" \
+               "storage/framework/cache/*" \
+               "storage/framework/sessions/*" \
+               "storage/framework/views/*"
+
+      # 8. Membuat ZIP public
+      - name: Create Public ZIP
+        run: |
+          cd public-deploy
+          zip -qr ../dist/public/laravel-public.zip .
+
+      # 9. Upload ZIP Laravel
+      - name: Upload Laravel ZIP
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
           server: ${{ secrets.FTP_SERVER }}
@@ -96,24 +123,13 @@ jobs:
           password: ${{ secrets.FTP_PASSWORD }}
           protocol: ftps
           port: 21
+          local-dir: dist/app/
           server-dir: ${{ secrets.FTP_TARGET_DIR }}
-          local-dir: ./
-          exclude: |
-            **/.git*
-            **/.git*/**
-            **/node_modules/**
-            **/public-deploy/**
-            .env
-            .env.*
-            storage/logs/**
-            storage/framework/sessions/**
-            storage/framework/views/**
-            storage/framework/cache/data/**
-            tests/**
-            public-deploy/**
+          state-name: .ftp-state-app.json
+          timeout: 60000
 
-      # 9. Deploy file publik ke public_html
-      - name: Deploy Public Files
+      # 10. Upload ZIP public_html
+      - name: Upload Public ZIP
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
           server: ${{ secrets.FTP_SERVER }}
@@ -121,8 +137,7 @@ jobs:
           password: ${{ secrets.FTP_PUBLIC_PASSWORD }}
           protocol: ftps
           port: 21
+          local-dir: dist/public/
           server-dir: /
-          local-dir: ./public-deploy/
-          exclude: |
-            **/.git*
-            **/.git*/**
+          state-name: .ftp-state-public.json
+          timeout: 60000
