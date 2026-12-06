@@ -31,6 +31,11 @@ jobs:
           node-version: "22"
           cache: npm
 
+      - name: Check Node and NPM Versions
+        run: |
+          node -v
+          npm -v
+
       # 4. Memastikan dependency tersedia
       - name: Validate Project
         run: |
