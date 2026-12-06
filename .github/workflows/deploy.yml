@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # 1. Mengambil source code
+      # 1. Checkout repository
       - name: Checkout Repository
         uses: actions/checkout@v4
 
@@ -24,7 +24,7 @@ jobs:
           extensions: mbstring, xml, ctype, iconv, intl, pdo_mysql, bcmath, curl, zip, fileinfo, openssl
           coverage: none
 
-      # 3. Setup Node.js dan npm
+      # 3. Setup Node.js
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -34,14 +34,7 @@ jobs:
       - name: Set npm Version
         run: npm install -g npm@11.6.2
 
-      - name: Check Environment
-        run: |
-          php -v
-          node -v
-          npm -v
-          composer --version
-
-      # 4. Install dependency Laravel
+      # 4. Install dependency Composer
       - name: Install Composer Dependencies
         run: |
           composer install \
@@ -50,48 +43,70 @@ jobs:
             --optimize-autoloader \
             --no-interaction
 
-      # 5. Install dependency frontend dan build
+      # 5. Generate ulang Composer autoload
+      - name: Generate Composer Autoload
+        run: |
+          composer dump-autoload \
+            --no-dev \
+            --optimize \
+            --no-interaction
+
+      # 6. Verifikasi autoload
+      - name: Verify Composer Autoload
+        run: |
+          if [ ! -s vendor/autoload.php ]; then
+            echo "ERROR: vendor/autoload.php tidak ditemukan!"
+            exit 1
+          fi
+
+          if [ ! -f vendor/composer/autoload_real.php ]; then
+            echo "ERROR: Composer autoload tidak lengkap!"
+            exit 1
+          fi
+
+          echo "Composer autoload berhasil dibuat."
+          ls -lh vendor/autoload.php
+
+      # 7. Build frontend
       - name: Build Frontend
         run: |
           npm ci
           npm run build
 
-      # 6. Membuat folder staging
+      # 8. Siapkan folder deployment
       - name: Prepare Deployment
         run: |
           mkdir -p dist/app dist/public public-deploy
 
-          # Salin seluruh isi public ke folder staging
           cp -a public/. public-deploy/
 
-          # Sesuaikan path index.php untuk public_html
           python3 - <<'PY'
           from pathlib import Path
 
           index = Path("public-deploy/index.php")
           content = index.read_text()
 
-          old = "__DIR__.'/../"
-          new = "__DIR__.'/../laravel-absensi/"
+          content = content.replace(
+              "__DIR__.'/../vendor/autoload.php'",
+              "__DIR__.'/../laravel-absensi/vendor/autoload.php'"
+          )
 
-          if old not in content:
-              raise SystemExit("Path Laravel pada public/index.php tidak ditemukan.")
+          content = content.replace(
+              "__DIR__.'/../bootstrap/app.php'",
+              "__DIR__.'/../laravel-absensi/bootstrap/app.php'"
+          )
 
-          content = content.replace(old, new)
+          if "laravel-absensi/vendor/autoload.php" not in content:
+              raise SystemExit("Path vendor autoload gagal disesuaikan!")
 
-          required = [
-              "laravel-absensi/vendor/autoload.php",
-              "laravel-absensi/bootstrap/app.php"
-          ]
-
-          for path in required:
-              if path not in content:
-                  raise SystemExit(f"Path deployment tidak valid: {path}")
+          if "laravel-absensi/bootstrap/app.php" not in content:
+              raise SystemExit("Path bootstrap gagal disesuaikan!")
 
           index.write_text(content)
+          print("Public index.php berhasil disesuaikan.")
           PY
 
-      # 7. Membuat ZIP aplikasi Laravel
+      # 9. Buat ZIP aplikasi Laravel
       - name: Create Laravel ZIP
         run: |
           zip -qr dist/app/laravel-app.zip . \
@@ -108,13 +123,25 @@ jobs:
                "storage/framework/sessions/*" \
                "storage/framework/views/*"
 
-      # 8. Membuat ZIP public
+      # 10. Verifikasi isi ZIP
+      - name: Verify Laravel ZIP
+        run: |
+          unzip -l dist/app/laravel-app.zip | grep -E 'vendor/autoload.php|artisan|composer.json'
+
+          unzip -l dist/app/laravel-app.zip | grep -q 'vendor/autoload.php' || {
+            echo "ERROR: vendor/autoload.php tidak masuk ZIP!"
+            exit 1
+          }
+
+          echo "Laravel ZIP berhasil diverifikasi."
+
+      # 11. Buat ZIP public
       - name: Create Public ZIP
         run: |
           cd public-deploy
           zip -qr ../dist/public/laravel-public.zip .
 
-      # 9. Upload ZIP Laravel
+      # 12. Upload ZIP aplikasi
       - name: Upload Laravel ZIP
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
@@ -128,7 +155,7 @@ jobs:
           state-name: .ftp-state-app.json
           timeout: 60000
 
-      # 10. Upload ZIP public_html
+      # 13. Upload ZIP public
       - name: Upload Public ZIP
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
