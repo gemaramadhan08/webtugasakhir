@@ -1,3 +1,4 @@
+
 name: Auto Deploy ke Domainesia
 
 on:
@@ -8,49 +9,114 @@ on:
 
 jobs:
   build-and-deploy:
-    name: Build & Deploy ke Hosting Domainesia
+    name: Build & Deploy Laravel
     runs-on: ubuntu-latest
 
     steps:
+      # 1. Mengambil source code dari GitHub
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      # 2. Menyiapkan PHP
       - name: Setup PHP 8.4
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
-          extensions: mbstring, xml, ctype, iconv, intl, pdo_mysql, bcmath, curl, zip
+          extensions: mbstring, xml, ctype, iconv, intl, pdo_mysql, bcmath, curl, zip, fileinfo, openssl
           coverage: none
 
+      # 3. Menyiapkan Node.js
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'npm'
+          cache: npm
 
-      - name: Install Composer Dependencies (Production)
+      # 4. Memastikan dependency tersedia
+      - name: Validate Project
+        run: |
+          test -f artisan
+          test -f composer.json
+          test -f composer.lock
+          test -f package-lock.json
+
+      # 5. Menginstal dependency Laravel
+      - name: Install Composer Dependencies
         run: composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction
 
-      - name: Build Frontend Assets (Tailwind CSS + QR)
+      # 6. Build frontend
+      - name: Build Frontend Assets
         run: |
           npm ci
           npm run build
 
-      - name: Upload File ke Hosting Domainesia (FTPS)
+      # 7. Menyiapkan direktori publik
+      - name: Prepare Public Directory
+        run: |
+          mkdir -p public-deploy
+          cp -a public/. public-deploy/
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          index = Path("public-deploy/index.php")
+          content = index.read_text()
+
+          content = content.replace(
+              "__DIR__.'/../vendor/autoload.php'",
+              "__DIR__.'/../laravel-absensi/vendor/autoload.php'"
+          )
+
+          content = content.replace(
+              "__DIR__.'/../bootstrap/app.php'",
+              "__DIR__.'/../laravel-absensi/bootstrap/app.php'"
+          )
+
+          if "../laravel-absensi/vendor/autoload.php" not in content:
+              raise SystemExit("Gagal menyesuaikan path Composer pada index.php")
+
+          if "../laravel-absensi/bootstrap/app.php" not in content:
+              raise SystemExit("Gagal menyesuaikan path bootstrap pada index.php")
+
+          index.write_text(content)
+          PY
+
+      # 8. Deploy seluruh project Laravel
+      - name: Deploy Laravel Application
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          port: 21
           server-dir: ${{ secrets.FTP_TARGET_DIR }}
+          local-dir: ./
           exclude: |
             **/.git*
             **/.git*/**
             **/node_modules/**
+            **/public-deploy/**
             .env
             .env.*
-            storage/logs/*.log
-            storage/framework/sessions/*
-            storage/framework/views/*
-            storage/framework/cache/data/*
+            storage/logs/**
+            storage/framework/sessions/**
+            storage/framework/views/**
+            storage/framework/cache/data/**
             tests/**
+            public-deploy/**
+
+      # 9. Deploy file publik ke public_html
+      - name: Deploy Public Files
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_PUBLIC_USERNAME }}
+          password: ${{ secrets.FTP_PUBLIC_PASSWORD }}
+          protocol: ftps
+          port: 21
+          server-dir: /
+          local-dir: ./public-deploy/
+          exclude: |
+            **/.git*
+            **/.git*/**
