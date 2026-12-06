@@ -1,0 +1,42 @@
+@import 'tailwindcss';
+
+@source '../../resources/**/*.blade.php';
+@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
+@source '../../storage/framework/views/*.php';
+
+@theme {
+    --color-terracotta: #B84318;
+    --color-terracotta-hover: #9E3510;
+    --color-terracotta-light: #FBECE3;
+    --color-terracotta-50: #FFF7F2;
+    --color-amber-accent: #F59E0B;
+    --color-page: #FAF4EE;
+    --color-sidebar: #FAF4EE;
+    --color-card-bg: #FFFFFF;
+    --color-stat-card: #F7EBE1;
+    --color-stat-pill: #FCECE2;
+    --color-text-main: #29211D;
+    --color-text-sub: #7A6E65;
+    --color-border-warm: #EAE0D5;
+    --color-border-card: #ECE3D9;
+
+    --font-serif: 'Playfair Display', Georgia, serif;
+    --font-sans: 'Source Sans 3', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    --font-mono: 'Fira Code', monospace;
+}
+
+/* Custom scrollbar for tables */
+::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+::-webkit-scrollbar-track {
+    background: #FAF4EE;
+}
+::-webkit-scrollbar-thumb {
+    background: #EAE0D5;
+    border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+    background: #D38E75;
+}
